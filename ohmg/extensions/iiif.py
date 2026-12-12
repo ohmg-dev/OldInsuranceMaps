@@ -1,6 +1,5 @@
 import json
 
-from django.conf import settings
 from django.contrib.gis.gdal import CoordTransform, SpatialReference
 from django.contrib.gis.geos import Polygon
 from osgeo import gdal, osr
@@ -96,7 +95,7 @@ class IIIFResource:
                             gcp.pixel_y + (self.d_height - ymax),
                         ],
                         "creator": {
-                            "id": f"{settings.SITEURL}profile/{gcp.last_modified_by.username}",
+                            "id": gcp.last_modified_by.profile_url,
                             "type": "Person",
                         },
                     },
