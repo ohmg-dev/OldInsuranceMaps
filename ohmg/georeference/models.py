@@ -26,6 +26,7 @@ from ohmg.core.models import (
     RegionCategory,
 )
 from ohmg.core.utils import (
+    full_reverse,
     random_alnum,
 )
 from ohmg.georeference.georeferencer import Georeferencer
@@ -143,6 +144,53 @@ class GCPGroup(models.Model):
                 }
             )
         return geo_json
+
+    def as_iiif_georef_body(self):
+        match t := self.transformation:
+            case "poly1":
+                transformation = {"type": "polynomial", "options": {"order": 1}}
+            case "tps":
+                transformation = {"type": "thinPlateSpline"}
+            case "helmert":
+                transformation = {"type": "helmert"}
+            case _:
+                raise Exception(f"invalid transformation: {t}")
+
+        body = {
+            "id": full_reverse("iiif_gcps_view", args=(self.region2.layer,)),
+            "type": "FeatureCollection",
+            "transformation": transformation,
+            "features": self.get_iiif_gcps(),
+            "warpProjection": f"EPSG:{self.crs_epsg}",
+        }
+
+        return body
+
+    def get_iiif_gcps(self):
+        xmin, ymin, xmax, ymax = self.region2.boundary.extent
+        d_height = self.region2.document.image_size[1]
+        features = []
+        for gcp in self.gcps:
+            features.append(
+                {
+                    "type": "Feature",
+                    "properties": {
+                        "resourceCoords": [
+                            gcp.pixel_x + xmin,
+                            gcp.pixel_y + (d_height - ymax),
+                        ],
+                        "creator": {
+                            "id": gcp.last_modified_by.profile_url,
+                            "type": "Person",
+                        },
+                    },
+                    "geometry": {
+                        "type": "Point",
+                        "coordinates": [gcp.geom.coords[1], gcp.geom.coords[0]],
+                    },
+                }
+            )
+        return features
 
     def as_points_file(self):
         content = "mapX,mapY,pixelX,pixelY,enable\n"

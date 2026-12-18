@@ -5,11 +5,15 @@ from typing import TYPE_CHECKING
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.gis.db import models
+from django.contrib.gis.gdal import CoordTransform, SpatialReference
+from django.contrib.gis.geos import Polygon
 from django.contrib.postgres.fields import ArrayField
 from django.core.files.base import ContentFile
 from django.utils.functional import cached_property
+from osgeo import gdal, osr
 
 from ..utils import (
+    full_reverse,
     slugify,
 )
 from ..utils.image import (
@@ -18,6 +22,8 @@ from ..utils.image import (
 )
 
 if TYPE_CHECKING:
+    from ohmg.georeference.models import GCPGroup
+
     from .map import Map
 
 logger = logging.getLogger(__name__)
@@ -90,18 +96,19 @@ class Region(models.Model):
         return self.document.map
 
     @property
-    def transformation(self):
+    def gcpgroup(self) -> "GCPGroup":
         if hasattr(self, "gcpgroup"):
-            return self.gcpgroup.transformation
+            return self.gcpgroup
         else:
             return None
 
     @property
+    def transformation(self):
+        return self.gcpgroup.transformation if self.gcpgroup else None
+
+    @property
     def gcps_geojson(self):
-        if hasattr(self, "gcpgroup"):
-            return self.gcpgroup.as_geojson
-        else:
-            return None
+        return self.gcpgroup.as_geojson if self.gcpgroup else None
 
     @property
     def lock(self):
@@ -113,6 +120,79 @@ class Region(models.Model):
             return locks[0]
         else:
             return None
+
+    def get_layer(self):
+        from .layer import Layer
+
+        return Layer.objects.get(region=self)
+
+    def as_iiif_target(self, mask_geojson: dict = None, extended=False):
+        ## Ok, getting an extent or envelope from the region boundary produces cartesian x,y
+        ## with 0,0 at the bottom left. However, the stored image GCP coords are with 0,0 at
+        ## top left. Translating the GCP image coords is performed like this:
+        ## 1) get the extent of the region, and from that the minX and maxY
+        ##   Min X: This is added to the GCP x coord to "push" it the proper distance from the origin,
+        ##          such that the GCP coord from the small region is now translated to the source doc
+        ##   Max Y: The max Y is cartesion TOP of the small region, but this number needs to be
+        ##          SUBTRACTED from the source height of the document, to get the distance from the
+        ##          top of the small region to the top of the source document. Then, this distance
+        ##          is added to the GCP x coord to "push" it down the proper distance from the top
+        ##          of the source document
+
+        d_width, d_height = self.document.image_size
+        ## create coordinates for the selector
+        coords_str = [f"{int(i[0])},{d_height - int(i[1])}" for i in self.boundary.coords[0]]
+
+        ## next step is to look for the mask for this layer if one exists, and then
+        ## transform it back to the selector coordinates.
+        if mask_geojson:
+            wgs84 = osr.SpatialReference()
+            wgs84.ImportFromEPSG(4326)
+            coords = mask_geojson["coordinates"][0]
+
+            target_crs = f"EPSG:{self.gcpgroup.crs_epsg}"
+            ct = CoordTransform(SpatialReference("WGS84"), SpatialReference(target_crs))
+            polygon = Polygon(coords)
+            polygon.transform(ct)
+
+            in_path = self.file.url if self.file.url.startswith("http") else self.file.path
+
+            g = self.gcpgroup.get_georeferencer()
+            g.make_gcps_vrt(in_path)
+            ds = gdal.Open(g.gcps_vrt.get_vsi_url())
+            transformer = gdal.Transformer(
+                # Source datasource
+                ds,
+                # Target datasource
+                None,
+                # Transformer options that are ultimately passed to 'GDALCreateGenImgProjTransformer2()'
+                # https://gdal.org/api/gdal_alg.html#_CPPv432GDALCreateGenImgProjTransformer212GDALDatasetH12GDALDatasetHPPc
+                g.make_transformer_options(),
+            )
+            transposed, status = transformer.TransformPoints(True, polygon.coords[0])
+            coords_str = [f"{i[0]},{i[1]}" for i in transposed]
+
+        coords_join = " ".join(coords_str)
+
+        target = {
+            "id": full_reverse("iiif_selector_view", args=(self.get_layer().pk,)),
+            "type": "SpecificResource",
+            "source": {
+                "id": self.document.iiif_info,
+                "type": "ImageService2",
+                "height": d_height,
+                "width": d_width,
+            },
+            "selector": {
+                "type": "SvgSelector",
+                "value": f'<svg><polygon points="{coords_join}" /></svg>',
+            },
+        }
+
+        if extended:
+            target["mask"] = mask_geojson
+
+        return target
 
     def set_thumbnail(self):
         if self.file is not None:
