@@ -158,7 +158,7 @@ class GCPGroup(models.Model):
                 raise Exception(f"invalid transformation: {t}")
 
         body = {
-            "id": full_reverse("iiif_gcps_view", args=(self.region2.layer,)),
+            "id": full_reverse("iiif_gcps_view", args=(self.region2.layer.pk,)),
             "type": "FeatureCollection",
             "transformation": transformation,
             "features": self.get_iiif_gcps(),

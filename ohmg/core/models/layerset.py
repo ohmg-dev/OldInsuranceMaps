@@ -111,7 +111,7 @@ class LayerSet(models.Model):
         )
         return job
 
-    def as_iiif_annotation_page(self):
+    def as_iiif_annotation_page(self, trim: bool = True):
         return {
             "id": full_reverse("iiif_canvas_view", args=(self.map.pk, self.category.slug)),
             "type": "AnnotationPage",
@@ -119,7 +119,7 @@ class LayerSet(models.Model):
                 "http://www.w3.org/ns/anno.jsonld",
             ],
             "label": str(self),
-            "items": [i.as_iiif_annotation(trim=True) for i in self.get_layers()],
+            "items": [i.as_iiif_annotation(trim=trim) for i in self.get_layers()],
         }
 
     @property
