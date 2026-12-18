@@ -10,7 +10,6 @@ from django.contrib.gis.geos import Polygon
 from django.contrib.postgres.fields import ArrayField
 from django.core.files.base import ContentFile
 from django.utils.functional import cached_property
-from osgeo import gdal, osr
 
 from ..utils import (
     full_reverse,
@@ -146,31 +145,24 @@ class Region(models.Model):
         ## next step is to look for the mask for this layer if one exists, and then
         ## transform it back to the selector coordinates.
         if mask_geojson:
-            wgs84 = osr.SpatialReference()
-            wgs84.ImportFromEPSG(4326)
+            ## get the first polygon (multipolygon masks are not allowed)
             coords = mask_geojson["coordinates"][0]
 
+            ## transform this from wgs84 (geojson) to coords in the target crs (usually web mercator)
             target_crs = f"EPSG:{self.gcpgroup.crs_epsg}"
             ct = CoordTransform(SpatialReference("WGS84"), SpatialReference(target_crs))
             polygon = Polygon(coords)
             polygon.transform(ct)
 
-            in_path = self.file.url if self.file.url.startswith("http") else self.file.path
+            ## now get the transformed polygon coords
+            poly_coords = polygon.coords[0]
 
-            g = self.gcpgroup.get_georeferencer()
-            g.make_gcps_vrt(in_path)
-            ds = gdal.Open(g.gcps_vrt.get_vsi_url())
-            transformer = gdal.Transformer(
-                # Source datasource
-                ds,
-                # Target datasource
-                None,
-                # Transformer options that are ultimately passed to 'GDALCreateGenImgProjTransformer2()'
-                # https://gdal.org/api/gdal_alg.html#_CPPv432GDALCreateGenImgProjTransformer212GDALDatasetH12GDALDatasetHPPc
-                g.make_transformer_options(),
-            )
-            transposed, status = transformer.TransformPoints(True, polygon.coords[0])
-            coords_str = [f"{i[0]},{i[1]}" for i in transposed]
+            ## get the transformer for this gcpgroup and reverse transform all coordinate
+            ## points back to the source points
+            transformer = self.gcpgroup.get_transformer()
+            transformed, _ = transformer.TransformPoints(True, poly_coords)
+
+            coords_str = [f"{i[0]},{i[1]}" for i in transformed]
 
         coords_join = " ".join(coords_str)
 
