@@ -151,6 +151,15 @@ class Document(models.Model):
             tname = f"{Path(self.file.url).stem}-doc-thumb.jpg"
             self.thumbnail.save(tname, ContentFile(content))
 
+    def coord_to_nw_origin(self, x: float | int, y: float | int) -> tuple:
+        """Assumes the input coordinate uses SW 0,0 origin, and returns the same
+        location but using the NW origin of the document."""
+
+        out_x = int(x) if float(x).is_integer() else x
+        new_y = self.image_size[1] - y
+        out_y = int(new_y) if float(new_y).is_integer() else new_y
+        return out_x, out_y
+
     def save(
         self,
         set_slug: bool = False,

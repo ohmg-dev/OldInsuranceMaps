@@ -126,45 +126,41 @@ class Region(models.Model):
         return Layer.objects.get(region=self)
 
     def as_iiif_target(self, mask_geojson: dict = None, extended=False):
-        ## Ok, getting an extent or envelope from the region boundary produces cartesian x,y
-        ## with 0,0 at the bottom left. However, the stored image GCP coords are with 0,0 at
-        ## top left. Translating the GCP image coords is performed like this:
-        ## 1) get the extent of the region, and from that the minX and maxY
-        ##   Min X: This is added to the GCP x coord to "push" it the proper distance from the origin,
-        ##          such that the GCP coord from the small region is now translated to the source doc
-        ##   Max Y: The max Y is cartesion TOP of the small region, but this number needs to be
-        ##          SUBTRACTED from the source height of the document, to get the distance from the
-        ##          top of the small region to the top of the source document. Then, this distance
-        ##          is added to the GCP x coord to "push" it down the proper distance from the top
-        ##          of the source document
-
         d_width, d_height = self.document.image_size
-        ## create coordinates for the selector
-        coords_str = [f"{int(i[0])},{d_height - int(i[1])}" for i in self.boundary.coords[0]]
 
-        ## next step is to look for the mask for this layer if one exists, and then
-        ## transform it back to the selector coordinates.
+        ## if a mask has been drawn for this layer, translate the geojson back to
+        ## selector coords on the upstream resource
         if mask_geojson:
-            ## get the first polygon (multipolygon masks are not allowed)
-            coords = mask_geojson["coordinates"][0]
+            ## make a Polygon from the geojson coordinates
+            mask_coords = mask_geojson["coordinates"][0]
+            polygon = Polygon(mask_coords)
 
             ## transform this from wgs84 (geojson) to coords in the target crs (usually web mercator)
-            target_crs = f"EPSG:{self.gcpgroup.crs_epsg}"
-            ct = CoordTransform(SpatialReference("WGS84"), SpatialReference(target_crs))
-            polygon = Polygon(coords)
+            wgs84_sr = SpatialReference("WGS84")
+            target_sr = SpatialReference(f"EPSG:{self.gcpgroup.crs_epsg}")
+            ct = CoordTransform(wgs84_sr, target_sr)
             polygon.transform(ct)
 
             ## now get the transformed polygon coords
             poly_coords = polygon.coords[0]
 
             ## get the transformer for this gcpgroup and reverse transform all coordinate
-            ## points back to the source points
+            ## points back to coords on the region
             transformer = self.gcpgroup.get_transformer()
-            transformed, _ = transformer.TransformPoints(True, poly_coords)
+            region_coords, _ = transformer.TransformPoints(True, poly_coords)
 
-            coords_str = [f"{i[0]},{i[1]}" for i in transformed]
+            ## convert region coords to upstream doc coords
+            doc_coords = [self.coord_to_doc_coord_sw(*i[:2]) for i in region_coords]
 
-        coords_join = " ".join(coords_str)
+        ## otherwise, use the boundary that was drawn (or generated) during the preparation step
+        else:
+            ## boundary coords are already document coords, but with SW 0,0 origin. So y needs
+            ## to be flipped to NW origin per SVG spec
+            boundary_coords = self.boundary.coords[0]
+            doc_coords = [self.document.coord_to_nw_origin(*i) for i in boundary_coords]
+
+        coords_str = [f"{i[0]},{i[1]}" for i in doc_coords]
+        svg_str = f'<svg><polygon points="{" ".join(coords_str)}" /></svg>'
 
         target = {
             "id": full_reverse("iiif_selector_view", args=(self.get_layer().pk,)),
@@ -177,7 +173,7 @@ class Region(models.Model):
             },
             "selector": {
                 "type": "SvgSelector",
-                "value": f'<svg><polygon points="{coords_join}" /></svg>',
+                "value": svg_str,
             },
         }
 
@@ -193,6 +189,17 @@ class Region(models.Model):
             content = generate_document_thumbnail_content(self.file)
             tname = f"{Path(self.file.url).stem}-reg-thumb.jpg"
             self.thumbnail.save(tname, ContentFile(content))
+
+    def coord_to_doc_coord_sw(self, x: int | float, y: int | float) -> tuple:
+        """Converts a mask coordinate on this region to the corresponding
+        location on the upstream document, using a SW 0,0 origin."""
+
+        xmin, _, _, ymax = self.boundary.extent
+        d_height = self.document.image_size[1]
+        doc_x, doc_y = float(x + xmin), float(y + (d_height - ymax))
+        doc_x = int(doc_x) if doc_x.is_integer() else doc_x
+        doc_y = int(doc_y) if doc_y.is_integer() else doc_y
+        return doc_x, doc_y
 
     def save(
         self,

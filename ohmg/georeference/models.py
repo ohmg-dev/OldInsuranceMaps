@@ -112,7 +112,7 @@ class GCPGroup(models.Model):
     def gdal_gcps(self):
         gcp_list = []
         for gcp in self.gcps:
-            ## GCP POINT GEOM ORDER ERROR
+            ## GCP POINT GEOM ORDER ERROR - will need to be swapped
             swapped_pnt = Point(gcp.geom.coords[1], gcp.geom.coords[0], 0, 4326)
             swapped_pnt.transform(self.crs_epsg)
             p = gdal.GCP(swapped_pnt.x, swapped_pnt.y, 0, gcp.pixel_x, gcp.pixel_y)
@@ -168,18 +168,15 @@ class GCPGroup(models.Model):
         return body
 
     def get_iiif_gcps(self):
-        xmin, ymin, xmax, ymax = self.region2.boundary.extent
-        d_height = self.region2.document.image_size[1]
         features = []
         for gcp in self.gcps:
             features.append(
                 {
                     "type": "Feature",
                     "properties": {
-                        "resourceCoords": [
-                            gcp.pixel_x + xmin,
-                            gcp.pixel_y + (d_height - ymax),
-                        ],
+                        "resourceCoords": self.region2.coord_to_doc_coord_sw(
+                            gcp.pixel_x, gcp.pixel_y
+                        ),
                         "creator": {
                             "id": gcp.last_modified_by.profile_url,
                             "type": "Person",
@@ -187,6 +184,7 @@ class GCPGroup(models.Model):
                     },
                     "geometry": {
                         "type": "Point",
+                        ## GCP GEOM ORDER ERROR HERE - WILL NEED SWAP
                         "coordinates": [gcp.geom.coords[1], gcp.geom.coords[0]],
                     },
                 }
