@@ -25,10 +25,7 @@ from ohmg.core.models import (
     Region,
     RegionCategory,
 )
-from ohmg.core.utils import (
-    full_reverse,
-    random_alnum,
-)
+from ohmg.core.utils import conditional_float_to_int, full_reverse, random_alnum
 from ohmg.georeference.georeferencer import Georeferencer
 from ohmg.georeference.splitter import Splitter
 from ohmg.georeference.tasks import create_mosaic_cog, create_mosaic_tileset
@@ -170,13 +167,15 @@ class GCPGroup(models.Model):
     def get_iiif_gcps(self):
         features = []
         for gcp in self.gcps:
+            res_coord = self.region2.coord_to_doc_coord_sw(gcp.pixel_x, gcp.pixel_y)
             features.append(
                 {
                     "type": "Feature",
                     "properties": {
-                        "resourceCoords": self.region2.coord_to_doc_coord_sw(
-                            gcp.pixel_x, gcp.pixel_y
-                        ),
+                        "resourceCoords": [
+                            conditional_float_to_int(res_coord[0]),
+                            conditional_float_to_int(res_coord[1]),
+                        ],
                         "creator": {
                             "id": gcp.last_modified_by.profile_url,
                             "type": "Person",

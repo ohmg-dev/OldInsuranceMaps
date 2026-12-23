@@ -38,7 +38,7 @@
         }
       },
       "body": {
-        "id": "http://localhost:8000/iiif/gcps/New%20Iberia,%20La.%20%7C%201885%20p1%20%5B1%5D/",
+        "id": "http://localhost:8000/iiif/gcps/1/",
         "type": "FeatureCollection",
         "transformation": {
           "type": "polynomial",
@@ -51,8 +51,8 @@
             "type": "Feature",
             "properties": {
               "resourceCoords": [
-                5893.0,
-                4035.0
+                5893,
+                4035
               ],
               "creator": {
                 "id": "http://localhost:8000/profile/admin/",
@@ -71,8 +71,8 @@
             "type": "Feature",
             "properties": {
               "resourceCoords": [
-                5602.0,
-                2443.0
+                5602,
+                2443
               ],
               "creator": {
                 "id": "http://localhost:8000/profile/admin/",
@@ -91,8 +91,8 @@
             "type": "Feature",
             "properties": {
               "resourceCoords": [
-                5648.0,
-                4788.0
+                5648,
+                4788
               ],
               "creator": {
                 "id": "http://localhost:8000/profile/admin/",
@@ -111,8 +111,8 @@
             "type": "Feature",
             "properties": {
               "resourceCoords": [
-                6156.0,
-                2427.0
+                6156,
+                2427
               ],
               "creator": {
                 "id": "http://localhost:8000/profile/admin/",

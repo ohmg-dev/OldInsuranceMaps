@@ -5,6 +5,12 @@ from django.conf import settings
 from django.urls import reverse
 
 
+def conditional_float_to_int(number: int | float) -> float | int:
+    """If the input number is a float that is a whole number, return it
+    as an int. otherwise return original decimal float."""
+    return int(number) if float(number).is_integer() else number
+
+
 def full_capitalize(in_str):
     return " ".join([i.capitalize() for i in in_str.split(" ")])
 

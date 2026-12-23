@@ -11,10 +11,7 @@ from django.contrib.postgres.fields import ArrayField
 from django.core.files.base import ContentFile
 from django.utils.functional import cached_property
 
-from ..utils import (
-    full_reverse,
-    slugify,
-)
+from ..utils import conditional_float_to_int, full_reverse, slugify
 from ..utils.image import (
     generate_document_thumbnail_content,
     get_image_size,
@@ -159,7 +156,9 @@ class Region(models.Model):
             boundary_coords = self.boundary.coords[0]
             doc_coords = [self.document.coord_to_nw_origin(*i) for i in boundary_coords]
 
-        coords_str = [f"{i[0]},{i[1]}" for i in doc_coords]
+        coords_str = [
+            f"{conditional_float_to_int(i[0])},{conditional_float_to_int(i[1])}" for i in doc_coords
+        ]
         svg_str = f'<svg><polygon points="{" ".join(coords_str)}" /></svg>'
 
         target = {
@@ -196,10 +195,7 @@ class Region(models.Model):
 
         xmin, _, _, ymax = self.boundary.extent
         d_height = self.document.image_size[1]
-        doc_x, doc_y = float(x + xmin), float(y + (d_height - ymax))
-        doc_x = int(doc_x) if doc_x.is_integer() else doc_x
-        doc_y = int(doc_y) if doc_y.is_integer() else doc_y
-        return doc_x, doc_y
+        return x + xmin, y + (d_height - ymax)
 
     def save(
         self,
