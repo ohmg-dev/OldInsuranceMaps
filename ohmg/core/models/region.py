@@ -5,19 +5,21 @@ from typing import TYPE_CHECKING
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.gis.db import models
+from django.contrib.gis.gdal import CoordTransform, SpatialReference
+from django.contrib.gis.geos import Polygon
 from django.contrib.postgres.fields import ArrayField
 from django.core.files.base import ContentFile
 from django.utils.functional import cached_property
 
-from ..utils import (
-    slugify,
-)
+from ..utils import conditional_float_to_int, full_reverse, slugify
 from ..utils.image import (
     generate_document_thumbnail_content,
     get_image_size,
 )
 
 if TYPE_CHECKING:
+    from ohmg.georeference.models import GCPGroup
+
     from .map import Map
 
 logger = logging.getLogger(__name__)
@@ -90,18 +92,19 @@ class Region(models.Model):
         return self.document.map
 
     @property
-    def transformation(self):
+    def gcpgroup(self) -> "GCPGroup":
         if hasattr(self, "gcpgroup"):
-            return self.gcpgroup.transformation
+            return self.gcpgroup
         else:
             return None
 
     @property
+    def transformation(self):
+        return self.gcpgroup.transformation if self.gcpgroup else None
+
+    @property
     def gcps_geojson(self):
-        if hasattr(self, "gcpgroup"):
-            return self.gcpgroup.as_geojson
-        else:
-            return None
+        return self.gcpgroup.as_geojson if self.gcpgroup else None
 
     @property
     def lock(self):
@@ -114,6 +117,70 @@ class Region(models.Model):
         else:
             return None
 
+    def get_layer(self):
+        from .layer import Layer
+
+        return Layer.objects.get(region=self)
+
+    def as_iiif_target(self, mask_geojson: dict = None, extended=False):
+        d_width, d_height = self.document.image_size
+
+        ## if a mask has been drawn for this layer, translate the geojson back to
+        ## selector coords on the upstream resource
+        if mask_geojson:
+            ## make a Polygon from the geojson coordinates
+            mask_coords = mask_geojson["coordinates"][0]
+            polygon = Polygon(mask_coords)
+
+            ## transform this from wgs84 (geojson) to coords in the target crs (usually web mercator)
+            wgs84_sr = SpatialReference("WGS84")
+            target_sr = SpatialReference(f"EPSG:{self.gcpgroup.crs_epsg}")
+            ct = CoordTransform(wgs84_sr, target_sr)
+            polygon.transform(ct)
+
+            ## now get the transformed polygon coords
+            poly_coords = polygon.coords[0]
+
+            ## get the transformer for this gcpgroup and reverse transform all coordinate
+            ## points back to coords on the region
+            transformer = self.gcpgroup.get_transformer()
+            region_coords, _ = transformer.TransformPoints(True, poly_coords)
+
+            ## convert region coords to upstream doc coords
+            doc_coords = [self.coord_to_doc_coord_sw(*i[:2]) for i in region_coords]
+
+        ## otherwise, use the boundary that was drawn (or generated) during the preparation step
+        else:
+            ## boundary coords are already document coords, but with SW 0,0 origin. So y needs
+            ## to be flipped to NW origin per SVG spec
+            boundary_coords = self.boundary.coords[0]
+            doc_coords = [self.document.coord_to_nw_origin(*i) for i in boundary_coords]
+
+        coords_str = [
+            f"{conditional_float_to_int(i[0])},{conditional_float_to_int(i[1])}" for i in doc_coords
+        ]
+        svg_str = f'<svg><polygon points="{" ".join(coords_str)}" /></svg>'
+
+        target = {
+            "id": full_reverse("iiif_selector_view", args=(self.get_layer().pk,)),
+            "type": "SpecificResource",
+            "source": {
+                "id": self.document.iiif_info,
+                "type": "ImageService2",
+                "height": d_height,
+                "width": d_width,
+            },
+            "selector": {
+                "type": "SvgSelector",
+                "value": svg_str,
+            },
+        }
+
+        if extended:
+            target["mask"] = mask_geojson
+
+        return target
+
     def set_thumbnail(self):
         if self.file is not None:
             if self.thumbnail:
@@ -121,6 +188,14 @@ class Region(models.Model):
             content = generate_document_thumbnail_content(self.file)
             tname = f"{Path(self.file.url).stem}-reg-thumb.jpg"
             self.thumbnail.save(tname, ContentFile(content))
+
+    def coord_to_doc_coord_sw(self, x: int | float, y: int | float) -> tuple:
+        """Converts a mask coordinate on this region to the corresponding
+        location on the upstream document, using a SW 0,0 origin."""
+
+        xmin, _, _, ymax = self.boundary.extent
+        d_height = self.document.image_size[1]
+        return x + xmin, y + (d_height - ymax)
 
     def save(
         self,

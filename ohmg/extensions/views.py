@@ -1,51 +1,37 @@
 from django.http import JsonResponse
+from django.shortcuts import get_object_or_404
 from django.views import View
 
 from ohmg.conf.http import JsonResponseNotFound
-from ohmg.core.models import Map
-from ohmg.core.utils import full_reverse
+from ohmg.core.models import Layer, Map
 
 from .atlascope import generate_atlascope_dissolved_footprints, generate_atlascope_extents
-from .iiif import IIIFResource
 
 
 class IIIFSelectorView(View):
     def get(self, request, layerid):
-        return JsonResponse(IIIFResource(layerid).get_selector())
+        layer = get_object_or_404(Layer.objects.prefetch_related(), pk=layerid)
+        return JsonResponse(layer.get_iiif_selector())
 
 
 class IIIFGCPView(View):
     def get(self, request, layerid):
-        return JsonResponse(IIIFResource(layerid).get_gcps())
+        layer = get_object_or_404(Layer.objects.prefetch_related(), pk=layerid)
+        return JsonResponse(layer.get_iiif_gcps())
 
 
 class IIIFResourceView(View):
     def get(self, request, layerid):
         trim = request.GET.get("trim", "false") == "true"
-        extended = request.GET.get("extended", "false") == "true"
-        resource = IIIFResource(layerid, trimmed=trim, extended=extended)
-        return JsonResponse(resource.get_annotation())
+        layer = get_object_or_404(Layer.objects.prefetch_related(), pk=layerid)
+        return JsonResponse(layer.as_iiif_annotation(trim=trim))
 
 
 class IIIFMosaicView(View):
     def get(self, request, mapid, layerset_category):
-        ls = Map.objects.get(pk=mapid).get_layerset(layerset_category)
         trim = request.GET.get("trim", "false") == "true"
-        extended = request.GET.get("extended", "false") == "true"
-        return JsonResponse(
-            {
-                "id": full_reverse("iiif_canvas_view", args=(mapid, layerset_category)),
-                "type": "AnnotationPage",
-                "@context": [
-                    "http://www.w3.org/ns/anno.jsonld",
-                ],
-                "label": f"Mosaic of {ls.category.display_name.lower()}, {ls.map}",
-                "items": [
-                    IIIFResource(i.pk, trimmed=trim, extended=extended).get_annotation()
-                    for i in [k for k in ls.get_layers()]
-                ],
-            }
-        )
+        ls = Map.objects.get(pk=mapid).get_layerset(layerset_category)
+        return JsonResponse(ls.as_iiif_annotation_page(trim=trim))
 
 
 class AtlascopeDataView(View):
