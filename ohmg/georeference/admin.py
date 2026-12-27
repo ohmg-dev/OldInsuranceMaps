@@ -13,6 +13,7 @@ from ohmg.georeference.models import (
 class GCPAdmin(admin.ModelAdmin):
     readonly_fields = ("last_modified",)
     list_display = ("id", "gcp_group")
+    raw_id_fields = ("gcp_group",)
 
 
 class GCPGroupAdmin(admin.ModelAdmin):

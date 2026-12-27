@@ -14,6 +14,7 @@ from django.utils.functional import cached_property
 
 from ..storages import get_file_url
 from ..utils import (
+    full_reverse,
     get_session_user_summary,
     slugify,
 )
@@ -24,6 +25,8 @@ from ..utils.image import (
 from ..utils.services import make_tilejson
 
 if TYPE_CHECKING:
+    from ohmg.georeference.models import GCPGroup
+
     from .map import Map
 
 logger = logging.getLogger(__name__)
@@ -98,6 +101,15 @@ class Layer(models.Model):
         return self.region.document.map
 
     @cached_property
+    def gcpgroup(self) -> "GCPGroup":
+        from ohmg.georeference.models import GCPGroup
+
+        try:
+            return GCPGroup.objects.get(region2=self.region)
+        except Exception as e:
+            logger.error(e)
+
+    @cached_property
     def centroid(self):
         return Polygon.from_bbox(self.extent).centroid
 
@@ -118,20 +130,37 @@ class Layer(models.Model):
             else None
         )
 
-    def get_gcp_group(self):
-        from ohmg.georeference.models import GCPGroup
+    def get_iiif_selector(self, trim=True):
+        mask_geojson = None
+        if trim and self.mask:
+            mask_geojson = json.loads(self.mask.geojson)
+        return self.region.as_iiif_target(mask_geojson=mask_geojson)
 
-        try:
-            return GCPGroup.objects.get(region2=self.region)
-        except Exception as e:
-            logger.error(e)
+    def get_iiif_gcps(self):
+        return self.gcpgroup.as_iiif_georef_body()
+
+    def as_iiif_annotation(self, trim=True):
+        return {
+            "id": full_reverse("iiif_resource_view", args=(self.pk,)),
+            "type": "Annotation",
+            "@context": [
+                "http://iiif.io/api/extension/georef/1/context.json",
+                "http://iiif.io/api/presentation/3/context.json",
+            ],
+            "label": str(self),
+            "created": self.region.created.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "modified": self.region.last_updated.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "creator": self.get_creators(),
+            "motivation": "georeferencing",
+            "target": self.get_iiif_selector(trim=trim),
+            "body": self.get_iiif_gcps(),
+        }
 
     def update_georeferencing_measures(self):
         """Saves a suite of georeferencing-related data directly to this Layer instance."""
 
-        gcp_group = self.get_gcp_group()
-        if gcp_group:
-            rmse, _, _, skew, aniso = gcp_group.get_georeferencer().get_measures()
+        if self.gcpgroup:
+            rmse, _, _, skew, aniso = self.gcpgroup.get_georeferencer().get_measures()
             self.rmse = rmse
             if skew is not None:
                 self.skew = skew
@@ -139,8 +168,8 @@ class Layer(models.Model):
             if aniso is not None:
                 self.anisotropy = aniso
                 self.anisotropy_norm = aniso if aniso >= 1 or aniso == 0 else round(1 / aniso, 3)
-            self.transformation = gcp_group.transformation
-            self.gcp_count = gcp_group.gcps.count()
+            self.transformation = self.gcpgroup.transformation
+            self.gcp_count = self.gcpgroup.gcps.count()
             self.save(
                 skip_map_lookup_update=True,
                 set_extent=False,

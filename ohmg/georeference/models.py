@@ -15,7 +15,7 @@ from django.core.files import File
 from django.core.files.storage import get_storage_class
 from django.core.mail import send_mass_mail
 from django.utils import timezone
-from osgeo import gdal
+from osgeo import gdal, osr
 
 from ohmg.core.models import (
     Document,
@@ -25,9 +25,7 @@ from ohmg.core.models import (
     Region,
     RegionCategory,
 )
-from ohmg.core.utils import (
-    random_alnum,
-)
+from ohmg.core.utils import conditional_float_to_int, full_reverse, random_alnum
 from ohmg.georeference.georeferencer import Georeferencer
 from ohmg.georeference.splitter import Splitter
 from ohmg.georeference.tasks import create_mosaic_cog, create_mosaic_tileset
@@ -111,9 +109,10 @@ class GCPGroup(models.Model):
     def gdal_gcps(self):
         gcp_list = []
         for gcp in self.gcps:
-            geom = gcp.geom.clone()
-            geom.transform(self.crs_epsg)
-            p = gdal.GCP(geom.x, geom.y, 0, gcp.pixel_x, gcp.pixel_y)
+            ## GCP POINT GEOM ORDER ERROR - will need to be swapped
+            swapped_pnt = Point(gcp.geom.coords[1], gcp.geom.coords[0], 0, 4326)
+            swapped_pnt.transform(self.crs_epsg)
+            p = gdal.GCP(swapped_pnt.x, swapped_pnt.y, 0, gcp.pixel_x, gcp.pixel_y)
             gcp_list.append(p)
         return gcp_list
 
@@ -144,6 +143,53 @@ class GCPGroup(models.Model):
             )
         return geo_json
 
+    def as_iiif_georef_body(self):
+        match t := self.transformation:
+            case "poly1":
+                transformation = {"type": "polynomial", "options": {"order": 1}}
+            case "tps":
+                transformation = {"type": "thinPlateSpline"}
+            case "helmert":
+                transformation = {"type": "helmert"}
+            case _:
+                raise Exception(f"invalid transformation: {t}")
+
+        body = {
+            "id": full_reverse("iiif_gcps_view", args=(self.region2.layer.pk,)),
+            "type": "FeatureCollection",
+            "transformation": transformation,
+            "features": self.get_iiif_gcps(),
+            "warpProjection": f"EPSG:{self.crs_epsg}",
+        }
+
+        return body
+
+    def get_iiif_gcps(self):
+        features = []
+        for gcp in self.gcps:
+            res_coord = self.region2.coord_to_doc_coord_sw(gcp.pixel_x, gcp.pixel_y)
+            features.append(
+                {
+                    "type": "Feature",
+                    "properties": {
+                        "resourceCoords": [
+                            conditional_float_to_int(res_coord[0]),
+                            conditional_float_to_int(res_coord[1]),
+                        ],
+                        "creator": {
+                            "id": gcp.last_modified_by.profile_url,
+                            "type": "Person",
+                        },
+                    },
+                    "geometry": {
+                        "type": "Point",
+                        ## GCP GEOM ORDER ERROR HERE - WILL NEED SWAP
+                        "coordinates": [gcp.geom.coords[1], gcp.geom.coords[0]],
+                    },
+                }
+            )
+        return features
+
     def as_points_file(self):
         content = "mapX,mapY,pixelX,pixelY,enable\n"
         for gcp in self.gcps:
@@ -162,6 +208,28 @@ class GCPGroup(models.Model):
             crs=f"EPSG:{self.crs_epsg}",
             transformation=self.transformation,
             gcps_geojson=self.as_geojson,
+        )
+
+    def get_transformer(self) -> gdal.Transformer:
+        target_crs = osr.SpatialReference()
+        target_crs.ImportFromEPSG(self.crs_epsg)
+        target_crs_wkt = target_crs.ExportToWkt()
+
+        g = self.get_georeferencer()
+        transformer_opts = g.make_transformer_options()
+
+        r_width, r_height = self.region2.image_size
+        ds = gdal.GetDriverByName("MEM").Create("", r_width, r_height)
+        ds.SetGCPs(self.gdal_gcps, target_crs_wkt)
+
+        return gdal.Transformer(
+            # Source datasource
+            ds,
+            # Target datasource
+            None,
+            # Transformer options that are ultimately passed to 'GDALCreateGenImgProjTransformer2()'
+            # https://gdal.org/api/gdal_alg.html#_CPPv432GDALCreateGenImgProjTransformer212GDALDatasetH12GDALDatasetHPPc
+            transformer_opts,
         )
 
     def save_from_geojson(self, geojson, region, transformation=None):

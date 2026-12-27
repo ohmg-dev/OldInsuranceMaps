@@ -81,6 +81,10 @@ class OHMGTestCase(LiveServerTestCase):
 
         new_iberia_p1__1_lyr = DATA_DIR / "files/layers/new_iberia_la_1885_p1_1__seTn7p_00.tif"
 
+        new_iberia_main_layerset_annotation_page = (
+            DATA_DIR / "annotations/AnnotationPage__new-iberia-1885-main-content-layerset.json"
+        )
+
     @classmethod
     def setUpTestData(cls):
         """Even though fixtures have been loaded, need to call save() on each object

@@ -3,10 +3,10 @@ import secrets
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models
-from django.urls import reverse
 from django.utils.functional import cached_property
 
 from ohmg.core.models import Map
+from ohmg.core.utils import full_reverse
 from ohmg.georeference.models import GCP, SessionBase
 
 
@@ -26,7 +26,7 @@ class User(AbstractUser):
 
     @cached_property
     def profile_url(self):
-        return reverse("profile_detail", args=(self.username,))
+        return full_reverse("profile_detail", args=(self.username,))
 
     @cached_property
     def api_keys(self):

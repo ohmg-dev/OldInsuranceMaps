@@ -1,0 +1,135 @@
+{
+  "id": "http://localhost:8000/iiif/mosaic/sanborn03375_001/main-content/",
+  "type": "AnnotationPage",
+  "@context": [
+    "http://www.w3.org/ns/anno.jsonld"
+  ],
+  "label": "New Iberia, La. | 1885 - Main Content",
+  "items": [
+    {
+      "id": "http://localhost:8000/iiif/resource/1/",
+      "type": "Annotation",
+      "@context": [
+        "http://iiif.io/api/extension/georef/1/context.json",
+        "http://iiif.io/api/presentation/3/context.json"
+      ],
+      "label": "New Iberia, La. | 1885 p1 [1]",
+      "created": "2024-12-30T13:10:22Z",
+      "modified": "2026-12-18T04:11:14Z",
+      "creator": [
+        {
+          "id": "https://oldinsurancemaps.net/profile/admin",
+          "type": "Person"
+        }
+      ],
+      "motivation": "georeferencing",
+      "target": {
+        "id": "http://localhost:8000/iiif/selector/1/",
+        "type": "SpecificResource",
+        "source": {
+          "id": "https://tile.loc.gov/image-services/iiif/service:gmd:gmd401m:g4014m:g4014nm:g033751885:03375_1885-0001/info.json",
+          "type": "ImageService2",
+          "height": 7650,
+          "width": 6450
+        },
+        "selector": {
+          "type": "SvgSelector",
+          "value": "<svg><polygon points=\"6450,2023 6450,5208 5333,5208 5285,2052 6450,2023\" /></svg>"
+        }
+      },
+      "body": {
+        "id": "http://localhost:8000/iiif/gcps/1/",
+        "type": "FeatureCollection",
+        "transformation": {
+          "type": "polynomial",
+          "options": {
+            "order": 1
+          }
+        },
+        "features": [
+          {
+            "type": "Feature",
+            "properties": {
+              "resourceCoords": [
+                5893,
+                4035
+              ],
+              "creator": {
+                "id": "http://localhost:8000/profile/admin/",
+                "type": "Person"
+              }
+            },
+            "geometry": {
+              "type": "Point",
+              "coordinates": [
+                -91.81834687446985,
+                30.005931842820672
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "resourceCoords": [
+                5602,
+                2443
+              ],
+              "creator": {
+                "id": "http://localhost:8000/profile/admin/",
+                "type": "Person"
+              }
+            },
+            "geometry": {
+              "type": "Point",
+              "coordinates": [
+                -91.82465678442605,
+                30.010823076580564
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "resourceCoords": [
+                5648,
+                4788
+              ],
+              "creator": {
+                "id": "http://localhost:8000/profile/admin/",
+                "type": "Person"
+              }
+            },
+            "geometry": {
+              "type": "Point",
+              "coordinates": [
+                -91.81695598033974,
+                30.00258275089672
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "resourceCoords": [
+                6156,
+                2427
+              ],
+              "creator": {
+                "id": "http://localhost:8000/profile/admin/",
+                "type": "Person"
+              }
+            },
+            "geometry": {
+              "type": "Point",
+              "coordinates": [
+                -91.82244394175576,
+                30.01248456544343
+              ]
+            }
+          }
+        ],
+        "warpProjection": "EPSG:3857"
+      }
+    }
+  ]
+}

@@ -11,6 +11,7 @@ from django.utils.functional import cached_property
 from django.utils.safestring import mark_safe
 
 from ..storages import get_file_url
+from ..utils import full_reverse
 from ..utils.services import make_ohm_url, make_tilejson, make_titiler_wms_url, make_titiler_xyz_url
 
 if TYPE_CHECKING:
@@ -109,6 +110,17 @@ class LayerSet(models.Model):
             .first()
         )
         return job
+
+    def as_iiif_annotation_page(self, trim: bool = True):
+        return {
+            "id": full_reverse("iiif_canvas_view", args=(self.map.pk, self.category.slug)),
+            "type": "AnnotationPage",
+            "@context": [
+                "http://www.w3.org/ns/anno.jsonld",
+            ],
+            "label": str(self),
+            "items": [i.as_iiif_annotation(trim=trim) for i in self.get_layers()],
+        }
 
     @property
     def xyz_tiles_url(self):
