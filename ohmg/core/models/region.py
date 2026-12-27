@@ -92,19 +92,20 @@ class Region(models.Model):
         return self.document.map
 
     @property
+    def has_gcpgroup(self):
+        return hasattr(self, "gcpgroup")
+
+    @property
     def gcpgroup(self) -> "GCPGroup":
-        if hasattr(self, "gcpgroup"):
-            return self.gcpgroup
-        else:
-            return None
+        return self.gcpgroup if self.has_gcpgroup else None
 
     @property
     def transformation(self):
-        return self.gcpgroup.transformation if self.gcpgroup else None
+        return self.gcpgroup.transformation if self.has_gcpgroup else None
 
     @property
     def gcps_geojson(self):
-        return self.gcpgroup.as_geojson if self.gcpgroup else None
+        return self.gcpgroup.as_geojson if self.has_gcpgroup else None
 
     @property
     def lock(self):
