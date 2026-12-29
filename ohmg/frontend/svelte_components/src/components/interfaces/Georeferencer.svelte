@@ -813,11 +813,11 @@
   }
 
   function getPreview() {
-    getMeasures()
     if (gcpList.length < transformationLookup[currentTransformation].gcpMin) {
       previewMode = 'n/a';
       return;
     }
+    getMeasures()
     submitPostRequest(
       `/georeference/${REGION.id}/`,
       CONTEXT.ohmg_post_headers,
